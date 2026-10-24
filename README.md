@@ -1,309 +1,163 @@
-# ArgoVault
+# PyPasswords.py 說明文件
 
-[中文](#中文) | [English](#english)  
+本機端、多設定檔的命令列密碼管理工具。所有帳號密碼以主碼衍生金鑰加密後存放在本機檔案，不上傳雲端、不呼叫外部 API。
 
-[![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8D8)](https://v2.tauri.app/)  
-[![Platform](https://img.shields.io/badge/platform-Android%20%7C%20macOS-blue)](#中文)  
-[![Frontend](https://img.shields.io/badge/frontend-single--file%20HTML-lightgrey)](#中文)  
+## 目錄
 
-離線、多設定檔的密碼管理程式：單一 HTML 前端，以 Tauri 2 打包為 Android App（亦可建置 macOS 版）。  
-An offline, multi-profile password manager: a single-file HTML frontend packaged with Tauri 2 for Android (macOS build also possible).  
+- [系統需求](#系統需求)
+- [安裝](#安裝)
+- [快速開始](#快速開始)
+- [核心概念](#核心概念)
+- [主選單功能](#主選單功能)
+- [資料欄位結構](#資料欄位結構)
+- [CSV 匯入格式](#csv-匯入格式)
+- [備份與還原](#備份與還原)
+- [安全性設計](#安全性設計)
+- [已知限制](#已知限制)
+- [檔案位置](#檔案位置)
 
----
+## 系統需求
 
-## 中文
+- Python 3.9 以上
+- 套件：`cryptography`
 
-### 簡介
+## 安裝
 
-0.3.6 提供 Android arm64-v8a APK。只有密碼欄時，自動填入只會填入密碼。可從 0.3.5 覆蓋升級並保留既有設定檔。[下載與發行說明](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6)
-
-ArgoVault（原名 PyPasswords）是原 Python 命令列程式 `PyPasswords.py` 的 HTML 重寫版。所有資料只存在本機，以主碼加密；前端是單一檔案 `src/index.html`，使用原生 JavaScript，沒有任何外部相依，程式碼中也沒有網路請求（`fetch`、`XMLHttpRequest`、`WebSocket`）。  
-
-在瀏覽器直接開啟時，資料存於 `localStorage`；在 Tauri 內執行時，資料存於 App 私有資料目錄，兩種模式依 `window.__TAURI__` 自動切換。  
-
-### 功能
-
-- 多設定檔：建立、解鎖、匯入、刪除；每個設定檔各自擁有一組主碼。  
-- 紀錄管理：新增、編輯、單筆刪除、多選刪除、依帳號名稱或帳戶類型搜尋；欄位為帳戶類型、帳號名稱、密碼、連結帳戶、姓名、備註（多筆），另有選填的網站網址（自動填入比對用）；編輯頁的密碼欄有複製鈕。  
-- 生成密碼：長度 12 至 64，必須同時含小寫、大寫、數字與符號；可選擇是否顯示強度評估。  
-- 備份：匯出加密檔 `.bin` 與雜湊檔 `.sha256`；匯入前顯示檔名、大小、檔頭、偵測到的格式與完整 SHA-256。  
-- 匯入 CSV：欄位為 `帳戶類型,帳號名稱,密碼,連結帳戶,姓名,備註`，備註欄可用 `;` 或 `；` 分隔多筆；可另加選填的 `網址` 欄。  
-- 管理資料：轉換加密格式、變更主碼、刪除資料庫。  
-- 生物辨識解鎖（僅 Android，選用）：每個設定檔可在「更多」啟用，之後解鎖頁出現生物辨識按鈕；主碼永遠可用；查看、新增、編輯、刪除等需再輸入主碼的對話框也可用生物辨識驗證。Android 上已啟用的設定檔以生物辨識為預設：開啟 App 或回到前景時，解鎖頁直接跳出驗證，上述對話框亦同，不必先點按鈕；按「改用主碼」即可改輸入主碼。  
-- 瀏覽器自動填入（僅 Android，選用）：在系統設定選 ArgoVault 為自動填入服務後，於 Chrome 登入頁點欄位即出現建議，解鎖（主碼或生物辨識）後只列出網址符合的紀錄（每筆顯示帳號名稱與帳戶類型），點選即填入；每次填入都要解鎖，填入操作只讀取資料庫。上次使用的設定檔若已啟用生物辨識解鎖，點選建議後不切換到 ArgoVault 畫面，直接在原畫面驗證：恰有一筆符合的紀錄時直接填入，多筆或沒有符合時在原畫面顯示選單，按「改用主碼」才顯示完整的解鎖畫面。
-- Android 8 以上支援儲存網站與原生 App 的登入資料，也可將 App 連結至既有紀錄。操作步驟見[在 Android 登入後儲存密碼](#在-android-登入後儲存密碼)。
-- 介面語言：繁體中文、English、跟隨系統。  
-- 設定集中於「設定」對話框，見下方「設定項目」。  
-
-### 加密格式
-
-三種格式皆由檔頭自我描述，沿用原 Python 版的檔案格式：  
-
-| 名稱 | 檔案配置 | 金鑰衍生與加密 |
-| --- | --- | --- |
-| PWV1（Fernet） | `SALT(16)` + Fernet token | PBKDF2-HMAC-SHA256，600000 次 |
-| PWV2 | `"PWV2"` + `SALT(16)` + `NONCE(12)` + 密文 | PBKDF2-HMAC-SHA256，600000 次，AES-256-GCM |
-| PWV3（預設） | `"PWV3"` + `0x01` + `SALT(16)` + `NONCE(12)` + 密文 | Argon2id（19456 KiB、2 次迭代、1 lane），AES-256-GCM |
-
-明文為 JSON：`{"records":[...]}`。Argon2id 為自行以 JavaScript 實作，執行於 Web Worker，運算期間畫面不會凍結，但總運算時間不會比主執行緒快。  
-
-### 安全設計
-
-- 解鎖後記憶體只保留清單中繼資料；查看密碼、編輯、新增、刪除、匯入 CSV、變更主碼、轉換格式都要再輸入一次主碼。「查看密碼前需再次輸入主碼」可在設定中關閉，此時解鎖後會保留不可匯出的金鑰直到鎖定，其餘操作仍須輸入主碼。  
-- 密碼預設遮罩，顯示後自動隱藏；閒置與切到背景後自動鎖定，時間可在設定中調整。  
-- 寫入時先寫暫存檔並讀回比對，通過檢查才取代原檔，並保留 `.bak`。  
-- 刪除用 PIN（選用）：刪除資料庫、單筆刪除、多選刪除時須輸入；PIN 以 PBKDF2-SHA256 雜湊儲存。  
-- Android 主畫面可在設定中禁止截圖與螢幕錄影。自動填入驗證畫面與儲存彈窗一律啟用這項保護。
-- 生物辨識解鎖（僅 Android，選用）：主碼以需要強生物辨識（Class 3）的 Android Keystore 金鑰加密後存放；新增指紋會使其失效，主碼變更時自動重新註冊或停用。便利功能，強度低於主碼。  
-- 自動填入（僅 Android，選用）：鎖定時不洩漏任何帳號，只提供需驗證的建議；網站的請求網域須等於紀錄網址的主機或其子網域才列入預設清單（`evil-example.com` 不符合 `example.com`），其他紀錄須手動展開並顯示警告；切到背景或閒置 90 秒即取消。以生物辨識就地驗證且恰有一筆符合時直接填入，不再顯示清單。
-- 原生 App 回填時會核對已連結 App 的套件名稱與簽署憑證。簽章不同時會顯示警告，並從預設清單排除該紀錄。
-- 編輯中切到背景不會取消編輯或鎖定，但密碼欄會改回遮罩，逾 5 分鐘才取消編輯。  
-- 全頁禁止選取文字，密碼只能用複製鈕取得；複製後可選擇是否提醒清除剪貼簿。  
-
-### 設定項目
-
-語言、預設加密格式、解鎖時自動轉換為預設格式、啟用密碼強度檢查、生成密碼預設長度、禁止截圖與螢幕錄影、閒置自動鎖定、切到背景後鎖定、查看密碼顯示時間、查看密碼前是否再次輸入主碼、自動填入的帳號欄位（僅 Android）、複製密碼後提醒清除剪貼簿、刪除用 PIN。設定存於 `settings.json`（另含上次使用的設定檔名稱，解鎖頁會預先選取它），不加密，PIN 只存雜湊。  
-
-### 在 Android 登入後儲存密碼
-
-從 0.3.5 起，點 Android 系統的「儲存」後，可直接在原網站或 App 上方的 ArgoVault 彈窗儲存密碼。
-
-1. 先在 ArgoVault 建立設定檔，再到 Android 系統設定將 ArgoVault 選為自動填入服務。使用 Chrome 時，也要在 Chrome 的自動填入設定選擇「使用其他自動填入服務」。
-2. 在支援自動填入的網站或 App 送出登入表單，點 Android 提示中的「儲存」。在 ArgoVault 彈窗核對網站網址或 App 名稱與套件名稱，確認或補上登入帳號，然後選擇設定檔。
-3. 輸入該設定檔的主碼，點「儲存」。彈窗預選上次使用的設定檔，若該設定檔已刪除則選清單第一個。帳號已有值且預選設定檔已啟用生物辨識時，會直接提示驗證。要先修改帳號或設定檔，可點「改用主碼」回到彈窗。
-
-同一來源與帳號的密碼已有紀錄時，相同密碼會略過，密碼有變更則會先詢問是否更新。若原生 App 還沒有對應紀錄，而設定檔內恰有一筆相同帳密，在連結提示點「確認」會連結到那筆紀錄，點「取消」會另存一筆。要放棄整次儲存，可按 Android 返回鍵。往後可在紀錄詳情查看已連結的 App，也可在編輯時移除連結。
-
-儲存完成或在帳號與主碼畫面點「取消」後，彈窗會關閉。若在儲存前切到背景或請求逾時（90 秒），請重新送出登入表單。
-
-### 從桌面 Chrome 或 Edge 儲存網站密碼
-
-1. 將 macOS 的 ArgoVault.app 放入「應用程式」，或將 Windows 壓縮檔完整解壓縮至固定資料夾。Windows 版需要 WebView2 Runtime。開啟 ArgoVault，先建立一個設定檔。
-2. 在 App 的「設定」按「連接 Chrome／Edge」，複製顯示的資料夾路徑。開啟 Chrome 的 `chrome://extensions` 或 Edge 的 `edge://extensions`，啟用開發人員模式，選「載入未封裝項目」並選取該資料夾。兩個瀏覽器都要使用時，各載入一次。
-3. 在要使用的 HTTPS 登入頁開啟 ArgoVault 擴充功能，按「在此網站啟用儲存提示」，並接受瀏覽器的網站權限。可從同一處逐站停用。
-4. 輸入並提交密碼後，在擴充功能視窗核對網站與帳號，再按「開啟 ArgoVault」。App 可從關閉狀態啟動。選擇設定檔，核對或補上帳號，以主碼或該設定檔已啟用的生物辨識完成儲存。同一來源與帳號的相同密碼會略過，密碼有變更會另行詢問是否更新。
-
-擴充功能支援最上層頁面的標準登入表單。網站授權按 HTTPS 來源區分，包含連接埠。嵌入式登入、同時有多個密碼欄的表單，以及沒有觸發表單提交事件的登入流程不會觸發提示。分頁式登入若只提供密碼，請在 App 補上帳號。擴充功能只保存已啟用的網站清單，待確認的帳密存於記憶體，逾時即失效。更新 App 後，可在瀏覽器擴充功能頁重新載入 ArgoVault 以套用新版。
-
-### 在瀏覽器執行
-
-```
-git clone https://github.com/HaveLightII/ArgoVault.git
-cd ArgoVault
-open src/index.html
+```bash
+pip install cryptography
 ```
 
-瀏覽器版資料綁定該瀏覽器與網址來源，更換瀏覽器或清除網站資料即遺失，請定期匯出備份。  
+## 快速開始
 
-### 建置
-
-需求：Node.js、Rust（含 `aarch64-linux-android` 目標）、JDK 17、Android SDK 與 NDK（目前使用 NDK `27.2.12479018`）。  
-
-```
-export ANDROID_HOME="$HOME/Android/Sdk"
-export NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-cd ArgoVault
-npm install
-npm run tauri android build -- --apk --target aarch64
+```bash
+python3 PyPasswords.py
 ```
 
-輸出為 `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk`，需自行對齊並簽署後才能安裝（例如以 uber-apk-signer）。改了 `src/index.html` 必須重新建置；建置時會自動複製一份給自動填入畫面與儲存彈窗（`assets/argovault-af.html`，為建置產物，不納入版控）。
+啟用主碼設定時的離線弱密碼檢查（選配）：
 
-macOS 版：  
-
-```
-npm run tauri build -- --bundles dmg
+```bash
+python3 Passwords.py --weak-check
 ```
 
-Linux（amd64）`.deb`：  
+程式啟動後會顯示互動式選單，所有帳號、密碼、主碼皆以 `input()` / `getpass.getpass()` 互動輸入，**不會**以命令列參數傳遞，因此不會出現在 bash 歷史紀錄中。
+
+## 核心概念
+
+### 設定檔（Profile）
+
+一個設定檔對應一份獨立的加密資料庫，適合用來區分不同人員或不同用途的密碼集合（例如「個人」「公司」「家人A」）。
+
+- 每個設定檔各自有獨立的主碼、隨機 salt，彼此完全隔離，互不影響。
+- 設定檔名稱僅允許字母、數字、底線、連字號、中文字元。
+- 儲存位置：`~/.pwvault/<設定檔名稱>.bin`
+
+### 主碼（Master Password）
+
+- 主碼**不會**被儲存在任何地方。
+- 每次操作資料時，都是用當下輸入的主碼加上該設定檔的 salt，透過 PBKDF2-HMAC-SHA256（60 萬次迭代）即時算出加密金鑰。
+- 驗證主碼是否正確的方式是嘗試解密整份資料庫；解密成功即代表主碼正確，失敗即代表主碼錯誤或資料毀損。
+- **主碼一旦遺失，該設定檔內所有資料將永久無法復原**，程式不提供任何救援機制。
+
+## 主選單功能
+
+啟動程式後會看到以下選單（畫面上方會顯示目前使用中的設定檔名稱）：
+
+| 編號 | 功能 | 說明 |
+|---|---|---|
+| 1 | 生成密碼 | 使用 `secrets` 模組產生高強度隨機密碼，可自訂長度（預設20），保證包含大小寫字母、數字、符號 |
+| 2 | 紀錄密碼（新增） | 新增一筆帳號紀錄，密碼可選擇自動生成或手動輸入（手動輸入會顯示強度評估） |
+| 3 | 設定主碼 | 為目前設定檔建立或重設主碼；重設會清空該設定檔所有資料 |
+| 4 | 查詢密碼 | 依帳號名稱（可部分比對）查詢單筆紀錄，顯示完整資料後可選擇是否清除畫面 |
+| 5 | 列出所有紀錄（不顯示密碼） | 列出目前設定檔內所有紀錄的編號、帳戶類型、帳號名稱、姓名，**不顯示密碼** |
+| 6 | 編輯紀錄 | 搜尋並選定一筆紀錄後，一次只能編輯一個欄位（帳戶類型／帳號名稱／密碼／連結帳戶／姓名／備註） |
+| 7 | 刪除紀錄 | 搜尋後可用逗號分隔多個編號或輸入 `all` 一次選取多筆，刪除前會完整顯示每筆待刪除資料（含密碼）供最終確認 |
+| 8 | 匯出備份 | 將目前設定檔的加密檔案複製到指定路徑，並產生對應的 `.sha256` 校驗檔 |
+| 9 | 匯入備份 | 從備份檔還原目前設定檔，會先比對 `.sha256` checksum 確認完整性 |
+| 10 | 匯入CSV | 從CSV檔案批次匯入多筆紀錄 |
+| 11 | 切換設定檔 | 選擇或建立不同的設定檔 |
+| 0 | 離開 | 結束程式並清除終端機畫面 |
+
+若選擇需要資料庫的功能（2、3、4、5、6、7、8、9、10）時尚未選擇設定檔，程式會自動導向設定檔選擇流程。
+
+## 資料欄位結構
+
+每一筆紀錄包含以下欄位：
+
+| 欄位 | 說明 |
+|---|---|
+| 帳戶類型 (accountType) | 自由文字，例如「email」「銀行」「社群」 |
+| 帳號名稱 (accountName) | 查詢與編輯時的搜尋依據（支援部分文字比對） |
+| 密碼 (password) | 明文儲存於加密後的資料庫中，只有解密後才可見 |
+| 連結帳戶 (linkedAccount) | 例如註冊時綁定的信箱或手機號碼 |
+| 姓名 (name) | 使用者姓名，適合用於多人共用同一設定檔的情境 |
+| 備註 (notes) | **清單**，可新增多筆備註文字，不限單一項目 |
+
+每筆紀錄另外帶有系統自動產生的內部識別碼（`id`），用於精準識別、避免同名帳號誤刪或誤編輯，此欄位不會顯示在畫面上。
+
+## CSV 匯入格式
+
+CSV 檔案表頭（第一列）建議包含以下欄位名稱：
 
 ```
-npm run tauri build -- --bundles deb
+帳戶類型,帳號名稱,密碼,連結帳戶,姓名,備註
 ```
 
-輸出為 `src-tauri/target/release/bundle/deb/ArgoVault_<版本>_amd64.deb`，以 `sudo apt install ./ArgoVault_<版本>_amd64.deb` 安裝。Linux 版沒有生物辨識解鎖與自動填入。  
+備註欄位的彈性寫法：
 
-Android 版已在三星 arm64 實機測試；macOS 版可建置，但尚未完整實測。  
+- 可以拆成多欄，例如 `備註1`、`備註2`、`備註3`……，任何欄名中包含「備註」二字的欄位都會被收集為備註。
+- 同一欄內也可以用 `;` 或 `；` 分隔多筆備註，例如 `常用帳號;需雙因子驗證`。
 
-### 專案結構
+範例：
 
-| 路徑 | 說明 |
-| --- | --- |
-| `src/index.html` | 全部前端（介面、加密、儲存層） |
-| `src-tauri/` | Tauri 2 專案（Rust、設定、權限、圖示） |
-| `src-tauri/gen/android/` | Android 專案，含 `MainActivity.kt`（狀態列內縮、禁止截圖、返回鍵）、`PwBio.kt`（生物辨識橋接）、`ArgoAutofillService.kt` 與 `AutofillAuthActivity.kt`（自動填入服務與驗證畫面）、`AutofillSaveActivity.kt`（儲存彈窗）、`VaultFiles.kt`（設定檔寫入與版本檢查）、`res/layout/autofill_item.xml`（建議按鈕版面） |
-| `browser-extension/`、`src-tauri/src/browser/` | 桌面 Chrome／Edge 擴充功能與原生通訊 |
-| `HANDOFF.md` | 開發交接文件 |
-
-### 已知限制
-
-- JavaScript 無法保證覆寫字串記憶體，只能縮短存留時間。  
-- 刪除用 PIN 只防誤刪與旁人操作，不是存取控制；設定檔不加密。  
-- 解除安裝 App 會清空資料；更換簽章前務必先匯出備份。  
-- 備註尚未支援逐筆編輯。  
-- 自動填入：已在 SM-T500（Android 12）以原生測試 App 與 Chrome 157 驗證；生物辨識就地驗證與填入已在 SM-A076B（Android 17）與 Chrome 159 驗證。Chrome 須在「設定 › 自動填入和密碼 › 自動填入設定」選「使用其他自動填入服務」，否則不會呼叫 ArgoVault。第三方 App 的相容性取決於登入欄位是否支援 Android 自動填入；不支援先填帳號、下一頁才填密碼的多步驟登入；不使用公共尾碼清單，網址不要填 `co.uk` 這類；填入的帳號取自「帳號名稱」或「連結帳戶」（設定可選）。
-
-### 路線圖
-
-- 以 WebAssembly 版 Argon2 取代 JavaScript 實作以縮短運算時間。  
-- 備註逐筆編輯。  
-
-### 作者
-
-- [@HaveLightII](https://github.com/HaveLightII)  
-
-### 授權
-
-GPL-3.0 license  
-
-[回到頂端](#argovault)  
-
----
-
-## English
-
-### Overview
-
-Release 0.3.6 includes an Android arm64-v8a APK. Autofill fills only the password on password-only forms. You can install the APK over 0.3.5 and keep your existing profiles. [Download and release notes](https://github.com/HaveLightII/ArgoVault/releases/tag/0.3.6)
-
-ArgoVault (formerly PyPasswords) is an HTML rewrite of the original Python command-line tool `PyPasswords.py`. All data stays on the device and is encrypted with a master password. The frontend is a single file, `src/index.html`, written in vanilla JavaScript with no external dependencies and no network requests (`fetch`, `XMLHttpRequest`, `WebSocket`).  
-
-Opened directly in a browser, data is kept in `localStorage`; inside Tauri it is stored in the app's private data directory. The mode is chosen automatically by checking `window.__TAURI__`.  
-
-### Features
-
-- Multiple profiles: create, unlock, import and delete; each profile has its own master password.  
-- Record management: add, edit, delete, multi-select delete, and search by account name or account type. Fields are account type, account name, password, linked account, name and notes (multiple), plus an optional website URL used for autofill matching; the edit page has a copy button for the password.  
-- Password generator: length 12 to 64, always containing lowercase, uppercase, digits and symbols; strength rating can be turned off.  
-- Backup: export the encrypted `.bin` plus a `.sha256` file; before importing, the file name, size, header bytes, detected format and full SHA-256 are shown.  
-- CSV import: columns `帳戶類型,帳號名稱,密碼,連結帳戶,姓名,備註` (the Chinese headers are required); the notes column may hold several notes separated by `;` or `；`; an optional `網址` column may be added.  
-- Data management: convert encryption format, change the master password, delete a database.  
-- Biometric unlock (Android only, optional): enable it per profile under More; the unlock screen then shows a biometric button. The master password always works; the re-authentication dialogs (viewing, adding, editing, deleting and so on) also accept biometric verification. On Android an enrolled profile uses biometrics by default: the unlock screen shows the prompt as soon as the app opens or returns to the foreground, and so do those dialogs, with no extra tap; choose **Use master password** to type it instead.  
-- Browser autofill (Android only, optional): after choosing ArgoVault as the autofill service in system settings, tapping a field on a Chrome login page shows a suggestion; after unlocking (master password or biometrics) only records whose URL matches are listed (each shows the account name and account type), and one tap fills the fields. Every fill requires unlocking. If the last used profile has biometric unlock enabled, tapping the suggestion does not switch to the ArgoVault screen; the prompt appears right over the current screen. A single matching record is filled in directly, several or no matches show a picker in place, and **Use master password** opens the full unlock screen.
-- Android 8 and later can save website and app logins and link an app to an existing record. [Save a password on Android](#save-a-password-on-android)
-- UI language: Traditional Chinese, English, or follow the system.  
-- Preferences are collected in one Settings dialog (see "Settings" below).  
-
-### Encryption formats
-
-Each format describes itself in the file header and follows the file formats of the original Python version:  
-
-| Name | File layout | Key derivation and cipher |
-| --- | --- | --- |
-| PWV1 (Fernet) | `SALT(16)` + Fernet token | PBKDF2-HMAC-SHA256, 600000 iterations |
-| PWV2 | `"PWV2"` + `SALT(16)` + `NONCE(12)` + ciphertext | PBKDF2-HMAC-SHA256, 600000 iterations, AES-256-GCM |
-| PWV3 (default) | `"PWV3"` + `0x01` + `SALT(16)` + `NONCE(12)` + ciphertext | Argon2id (19456 KiB, 2 passes, 1 lane), AES-256-GCM |
-
-The plaintext is JSON: `{"records":[...]}`. Argon2id is a hand-written JavaScript implementation that runs in a Web Worker: the UI no longer freezes during the computation, but total time is not shorter than on the main thread.  
-
-### Security design
-
-- After unlocking, only list metadata is kept in memory; viewing a password, editing, adding, deleting, importing CSV, changing the master password and converting the format each ask for the master password again. The check before viewing a password can be turned off in Settings; the app then keeps a non-extractable key in memory until it locks, and every other operation still asks for the master password.  
-- Passwords are masked by default and hidden again automatically; the app locks after idle time or after being in the background, both configurable.  
-- Writes go to a temporary file first and are read back and compared before replacing the original, which is kept as `.bak`.  
-- Optional deletion PIN: required to delete a database, a single record or multiple records; stored as a PBKDF2-SHA256 hash.  
-- On Android, you can block screenshots and screen recording in the main app. The autofill authentication screen and save popup always use this protection.
-- Optional biometric unlock (Android only): the master password is encrypted with an Android Keystore key that requires a strong (Class 3) biometric; enrolling a new fingerprint invalidates it, and changing the master password re-enrolls or disables it. A convenience feature, weaker than the master password.  
-- Autofill (Android only, optional): while locked it exposes no accounts, only an authentication-required suggestion; for websites, the request domain must equal the record URL host or be a subdomain of it (`evil-example.com` does not match `example.com`), other records must be revealed manually with a warning; it is cancelled when the app goes to the background or after 90 seconds idle. After in-place biometric verification a single matching record is filled without showing the list.
-- For native app autofill, ArgoVault checks the linked app’s package name and signing certificate. A certificate mismatch displays a warning and excludes the record from the default list.
-- Going to the background while editing neither cancels the edit nor locks the vault, but the password field is masked again and the edit is cancelled after 5 minutes.  
-- Text selection is disabled across the page, so passwords can only be taken with the copy button; a clipboard-cleanup reminder after copying is optional.  
-
-### Settings
-
-Language, default encryption format, auto-convert to the default format on unlock, password strength check, default generated length, block screenshots and screen recording, idle auto-lock, lock after background, password reveal time, re-entering the master password before revealing a password, the field used as the autofill username (Android only), clipboard reminder after copying, and the deletion PIN. Settings are stored in `settings.json` (which also records the name of the last used profile, preselected on the unlock screen), unencrypted; only a hash of the PIN is stored.  
-
-### Save a password on Android
-
-Starting in 0.3.5, tap **Save** in the Android system prompt to save your password in an ArgoVault popup over the website or app where you signed in.
-
-1. Create a profile in ArgoVault and select ArgoVault as the autofill service in Android settings. In Chrome, also select **Autofill using another service** in its autofill settings.
-2. Submit a login form on a website or in an app that supports Android autofill, then tap **Save** in the Android prompt. In the ArgoVault popup, check the website address or the app name and package name, review or enter the username, and select a profile.
-3. Enter the profile’s master password and tap **Save**. ArgoVault preselects the last profile used, or the first in the list if that profile was deleted. If the username is filled in and the selected profile has biometric unlock enabled, authentication starts automatically. Choose **Use master password** to edit the username or change profiles first.
-
-For the same source and username, ArgoVault skips an identical password and asks before updating a changed one. If an Android app has no matching record and exactly one record has the same credentials, tap **OK** in the link prompt to link the app or **Cancel** to save a separate record. Press Android Back to abandon the save. The record details show linked apps, and you can remove a link in the editor.
-
-The popup closes when you finish or tap **Cancel** on the screen with the username and master password. If you leave it before saving or the request expires after 90 seconds, submit the login form again.
-
-### Save website passwords from desktop Chrome or Edge
-
-1. Move ArgoVault.app to Applications on macOS, or extract the entire Windows archive into a permanent folder. Windows requires the WebView2 Runtime. Open the app and create a profile.
-2. In Settings, choose **Connect Chrome / Edge** and copy the folder path. Visit `chrome://extensions` in Chrome or `edge://extensions` in Edge, enable developer mode, and choose **Load unpacked**. Select the folder shown by the app. Repeat in each browser you use.
-3. On an HTTPS login page, open the ArgoVault extension, choose **Enable save prompts for this site**, and grant the browser permission. Open the same menu to disable prompts for that site.
-4. Enter and submit the password. Check the website and username in the extension window, then choose **Open ArgoVault**. This also starts the app if it is closed. Choose a profile, review or enter the username, and authenticate with the master password or enrolled biometrics. The app skips identical credentials and asks before updating a changed password for the same origin and username.
-
-The extension handles standard login forms in the top-level page. Site settings apply to the exact HTTPS origin, including its port. Embedded logins, forms with multiple password fields, and flows without a form submission event do not trigger prompts. For password-only steps you can enter the username in the app. The extension stores the enabled sites. Pending credentials stay in memory and expire. After updating the app, reload ArgoVault on the browser’s extensions page to apply extension changes.
-
-### Run in a browser
-
-```
-git clone https://github.com/HaveLightII/ArgoVault.git
-cd ArgoVault
-open src/index.html
+```csv
+帳戶類型,帳號名稱,密碼,連結帳戶,姓名,備註1,備註2
+社群,Facebook,pass123,gmail@example.com,Bob,常用帳號,勿分享
+銀行,國泰世華,bank456,,Bob,主要帳戶;需雙因子,
 ```
 
-Browser data is tied to that browser and origin; switching browsers or clearing site data loses it, so export backups regularly.  
+匯入完成後，程式會提醒使用者刪除來源CSV檔案，因為該檔案本身是明文，未受任何加密保護。
 
-### Build
+## 備份與還原
 
-Requirements: Node.js, Rust, JDK 17, Android SDK and NDK (currently NDK `27.2.12479018`); the Rust target `aarch64-linux-android` is also needed.  
+### 匯出（選單第 8 項）
 
-```
-export ANDROID_HOME="$HOME/Android/Sdk"
-export NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
-cd ArgoVault
-npm install
-npm run tauri android build -- --apk --target aarch64
-```
+1. 輸入備份儲存路徑，例如 `/home/user/backup/vault.bin`
+2. 程式會複製目前設定檔的加密資料庫到該路徑，並設定檔案權限為僅擁有者可讀寫（`600`）
+3. 同時產生一份 `.sha256` 校驗檔（例如 `vault.bin.sha256`），用來之後驗證檔案完整性
 
-The output is `src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk`; align and sign it yourself before installing (for example with uber-apk-signer). Changing `src/index.html` requires a rebuild; the build also copies it for the autofill screen and save popup (`assets/argovault-af.html`, a build artifact that is not tracked in git).
+匯出的檔案本身仍是加密狀態，沒有對應主碼無法讀取，但仍建議妥善保管於可控管的儲存位置。
 
-macOS:  
+### 匯入（選單第 9 項）
 
-```
-npm run tauri build -- --bundles dmg
-```
+1. 輸入備份檔案路徑
+2. 若同目錄存在對應的 `.sha256` 檔案，會自動比對 checksum；不符會中止匯入並警告
+3. 若找不到 `.sha256` 檔案，會提示風險並詢問是否仍要繼續
+4. 匯入前若目前設定檔已存在資料，會再次要求確認是否覆蓋
 
-Linux (amd64) `.deb`:  
+## 安全性設計
 
-```
-npm run tauri build -- --bundles deb
-```
+- **金鑰衍生**：PBKDF2-HMAC-SHA256，60 萬次迭代（符合 OWASP 對 PBKDF2-SHA256 的建議下限），每個設定檔各自使用獨立隨機 salt（16 bytes）。
+- **加密演算法**：使用 `cryptography` 套件的 Fernet（AES-128-CBC + HMAC，具備完整性驗證）。
+- **主碼不落地**：主碼僅存在於記憶體中，用完即以 `bytearray` 覆寫歸零並刪除變數參照；驗證主碼正確性採「嘗試解密」而非另外儲存驗證雜湊，避免產生額外可被離線暴力破解的攻擊面。
+- **檔案權限**：資料庫目錄與檔案皆設定為僅擁有者可讀寫（目錄 `700`、檔案 `600`）。
+- **原子寫入**：每次寫入先寫入暫存檔再以 `replace` 原子取代，避免寫入中斷造成資料庫損毀。
+- **互動式輸入**：所有敏感資訊（帳號、密碼、主碼）皆透過互動輸入取得，不接受命令列參數，避免留在 bash 歷史紀錄中。
+- **離線弱密碼檢查（選配）**：`--weak-check` 啟用後，設定主碼時會比對常見弱密碼清單與簡單模式（純數字、長度過短、字元重複性過高等），純本機規則比對，不連網查詢，避免將主碼傳送給任何第三方服務。
+- **備份完整性驗證**：匯出時同步產生 SHA-256 checksum，匯入時強制比對，防止使用毀損或遭竄改的備份檔。
 
-The output is `src-tauri/target/release/bundle/deb/ArgoVault_<version>_amd64.deb`; install it with `sudo apt install ./ArgoVault_<version>_amd64.deb`. The Linux build has no biometric unlock and no autofill.  
+## 已知限制
 
-The Android build has been tested on a Samsung arm64 device; the macOS build is buildable but not yet fully tested.  
+- **終端機捲動緩衝區**：程式可清除當前螢幕畫面，但無法清除終端機軟體（如 iTerm2、Windows Terminal）的捲動歷史紀錄，密碼仍可能殘留在捲動紀錄中。
+- **記憶體清除為盡力而為**：Python 的字串是不可變物件，且 `cryptography` 套件內部仍會持有一份無法覆寫的金鑰副本，因此程式中的變數覆寫只能縮短敏感資料在記憶體中的存活時間，無法達到如 C 語言等級的記憶體清除保證。
+- **無主碼複雜度強制規則**：`--weak-check` 僅提供警告與二次確認，不會強制阻擋使用者設定弱主碼。
+- **無圖形化介面**：僅提供命令列互動介面。
+- **單機工具**：不具備多裝置同步機制，跨裝置同步需自行透過「匯出備份」搭配安全的傳輸方式（如 SSH）手動處理。
 
-### Project layout
+## 檔案位置
 
-| Path | Description |
-| --- | --- |
-| `src/index.html` | The entire frontend (UI, cryptography, storage layer) |
-| `src-tauri/` | Tauri 2 project (Rust, configuration, permissions, icons) |
-| `src-tauri/gen/android/` | Android project, including `MainActivity.kt` (status bar insets, screenshot block, back key), `PwBio.kt` (biometric bridge), `ArgoAutofillService.kt` and `AutofillAuthActivity.kt` (autofill service and authentication screen), `AutofillSaveActivity.kt` (save popup), `VaultFiles.kt` (profile writes and version checks), and `res/layout/autofill_item.xml` (suggestion layout) |
-| `browser-extension/`, `src-tauri/src/browser/` | Desktop Chrome / Edge extension and native messaging host |
-| `HANDOFF.md` | Development handoff document (Traditional Chinese) |
-
-### Known limitations
-
-- JavaScript cannot guarantee that string memory is overwritten; it can only shorten how long secrets stay around.  
-- The deletion PIN only guards against accidental or casual deletion; it is not access control, and the settings file is unencrypted.  
-- Uninstalling the app wipes its data; always export a backup before changing the signing key.  
-- Notes cannot yet be edited one by one.  
-- Autofill was verified on a Samsung SM-T500 (Android 12) with a native test app and Chrome 157; in-place biometric verification and filling was verified on a Samsung SM-A076B (Android 17) with Chrome 159. In Chrome, choose "Autofill using another service" under Settings › Autofill and passwords › Autofill settings, otherwise ArgoVault is never called. Compatibility with other apps depends on their login fields supporting Android autofill. Multi-step logins (username on one page, password on the next) are not supported; no public-suffix list is used, so do not enter URLs such as `co.uk`; the username filled comes from the account name or the linked account (selectable in Settings).
-
-### Roadmap
-
-- Replace the JavaScript Argon2id with a WebAssembly build to shorten computation time.  
-- Per-note editing.  
-
-### Author
-
-- [@HaveLightII](https://github.com/HaveLightII)  
-
-### License
-
-GPL-3.0 license
-
-[Back to top](#argovault)  
-
+| 項目 | 路徑 |
+|---|---|
+| 設定檔資料庫目錄 | `~/.pwvault/` |
+| 個別設定檔資料庫 | `~/.pwvault/<設定檔名稱>.bin` |
+| 匯出備份檔（使用者自訂路徑） | 由使用者於「匯出備份」時輸入 |
+| 匯出備份對應的校驗檔 | `<備份檔路徑>.sha256` |
