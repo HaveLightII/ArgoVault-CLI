@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "argovault"
+version = "0.1.0"
+description = "ArgoVault 離線密碼管理命令列工具"
+readme = "README.md"
+license = "GPL-3.0-only"
+requires-python = ">=3.10"
+dependencies = ["cryptography>=44"]
+
+[project.scripts]
+argovault = "argovault.cli:main"
+
+[tool.setuptools]
+packages = ["argovault"]
+
+[tool.ruff]
+line-length = 100
