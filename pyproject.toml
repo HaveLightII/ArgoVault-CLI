@@ -11,6 +11,10 @@ license = "GPL-3.0-only"
 requires-python = ">=3.10"
 dependencies = ["cryptography>=44"]
 
+[project.urls]
+Repository = "https://github.com/HaveLightII/ArgoVault-CLI"
+Issues = "https://github.com/HaveLightII/ArgoVault-CLI/issues"
+
 [project.scripts]
 argovault = "argovault.cli:main"
 

@@ -4,10 +4,10 @@
 
 ## 安裝
 
-需要 Python 3.10 以上與支援 Argon2id 的 `cryptography>=44`。在專案根目錄用 uv 安裝，會一併安裝相依套件。
+需要 Python 3.10 以上與支援 Argon2id 的 `cryptography>=44`。用 uv 從 [PyPI](https://pypi.org/project/argovault/) 安裝，會一併安裝相依套件。
 
 ```sh
-uv tool install .
+uv tool install argovault
 argovault --help
 ```
 
@@ -16,11 +16,11 @@ argovault --help
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install .
+python -m pip install argovault
 argovault
 ```
 
-Windows PowerShell 請以 `.venv\Scripts\Activate.ps1` 啟用環境。開發時可在已安裝相依套件的環境執行 `python -m argovault`。
+Windows PowerShell 請以 `.venv\Scripts\Activate.ps1` 啟用環境。若要從[原始碼](https://github.com/HaveLightII/ArgoVault-CLI)安裝，請在專案根目錄執行 `uv tool install .`，或在虛擬環境執行 `python -m pip install .`。
 
 ## 開始使用
 
@@ -110,4 +110,4 @@ python -m unittest discover -s tests -v
 
 測試使用暫存目錄與合成資料。若同層有 `../ArgoVault/src/index.html` 且已安裝 Node.js，測試會載入該版本的加解密程式，逐一驗證三種格式從 CLI 寫入、App 解密及修改、CLI 讀回的結果。缺少任一條件時會跳過這項整合測試。
 
-授權見 [LICENSE](LICENSE)。
+授權見 [LICENSE](https://github.com/HaveLightII/ArgoVault-CLI/blob/main/LICENSE)。
